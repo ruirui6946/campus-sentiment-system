@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>厦门大学舆情洞察平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
+        body { font-family: 'Noto Sans SC', sans-serif; background-color: #f1f5f9; color: #334155; }
+        .chart-container { position: relative; height: 260px; width: 100%; }
+        .card { background: white; border-radius: 1rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); padding: 1.5rem; border: 1px solid #e2e8f0; }
+        .btn { transition: all 0.2s; }
+        .btn:active { transform: scale(0.95); }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+    <!-- 导航 -->
+    <nav class="bg-blue-700 text-white shadow-lg sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <span class="text-2xl">🏫</span>
+                <span class="text-xl font-bold tracking-wide">厦门大学 <span class="text-blue-200 text-sm font-normal">舆情洞察系统</span></span>
+            </div>
+            <div class="text-xs bg-blue-800 px-3 py-1 rounded-full flex items-center gap-2">
+                <span id="status-dot" class="w-2 h-2 rounded-full bg-red-400"></span>
+                <span id="api-status">连接断开</span>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主内容 -->
+    <main class="flex-grow max-w-7xl mx-auto px-4 py-8 w-full space-y-6">
+
+        <!-- 概览卡片 -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="card bg-gradient-to-br from-blue-500 to-blue-600 text-white border-none">
+                <p class="text-blue-100 text-xs font-bold uppercase">全网总贴文</p>
+                <h2 id="total-posts" class="text-4xl font-extrabold mt-2">--</h2>
+                <p class="text-xs text-blue-100 mt-2 opacity-80">实时入库 SQLite</p>
+            </div>
+            <div class="card flex flex-col justify-center">
+                <p class="text-slate-400 text-xs font-bold uppercase">主要来源</p>
+                <div id="top-source" class="text-2xl font-bold text-slate-800 mt-1">--</div>
+            </div>
+            <div class="card flex flex-col justify-center">
+                <p class="text-slate-400 text-xs font-bold uppercase">积极情绪占比</p>
+                <div id="pos-rate" class="text-2xl font-bold text-green-600 mt-1">--%</div>
+            </div>
+            <div class="card flex flex-col justify-center">
+                <p class="text-slate-400 text-xs font-bold uppercase">消极情绪占比</p>
+                <div id="neg-rate" class="text-2xl font-bold text-red-500 mt-1">--%</div>
+            </div>
+        </div>
+
+        <!-- 图表区 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- 情感分布 -->
+            <div class="card lg:col-span-1">
+                <h3 class="text-slate-700 font-bold mb-4 flex items-center gap-2">
+                    📊 情感倾向分布
+                </h3>
+                <div class="chart-container">
+                    <canvas id="pieChart"></canvas>
+                </div>
+            </div>
+            <!-- 趋势 -->
+            <div class="card lg:col-span-2">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-slate-700 font-bold">📈 24小时舆情热度</h3>
+                    <button onclick="App.refresh()" class="text-blue-600 text-xs hover:underline">刷新数据</button>
+                </div>
+                <div class="chart-container">
+                    <canvas id="lineChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 演示区 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="card border-t-4 border-t-blue-500">
+                <h3 class="font-bold text-lg mb-4">🧪 舆情内容实时检测</h3>
+                <textarea id="demo-input" class="w-full h-32 p-3 border rounded-lg bg-slate-50 text-sm focus:ring-2 focus:ring-blue-500 outline-none resize-none" placeholder="输入一段关于厦大的评论..."></textarea>
+                <div class="flex justify-between mt-4">
+                    <button onclick="App.randomText()" class="text-slate-500 text-sm hover:text-blue-600">🎲 随机示例</button>
+                    <button id="analyze-btn" onclick="App.analyze()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-medium btn">开始分析</button>
+                </div>
+            </div>
+
+            <div class="card bg-slate-50 flex flex-col justify-center relative overflow-hidden">
+                <div id="waiting-msg" class="text-center text-slate-400 text-sm">等待分析指令...</div>
+
+                <div id="result-panel" class="hidden w-full space-y-4">
+                    <div class="flex justify-between items-center border-b pb-2">
+                        <span class="text-sm text-slate-500">判定结果</span>
+                        <span id="res-label" class="text-xl font-bold">--</span>
+                    </div>
+
+                    <div class="space-y-3">
+                        <!-- Pos -->
+                        <div class="flex items-center text-xs">
+                            <span class="w-10 text-slate-500">积极</span>
+                            <div class="flex-1 h-2 bg-slate-200 rounded-full mx-2 overflow-hidden">
+                                <div id="bar-pos" class="h-full bg-green-500 w-0 transition-all duration-700"></div>
+                            </div>
+                            <span id="val-pos" class="w-8 text-right">0%</span>
+                        </div>
+                        <!-- Neu -->
+                        <div class="flex items-center text-xs">
+                            <span class="w-10 text-slate-500">中立</span>
+                            <div class="flex-1 h-2 bg-slate-200 rounded-full mx-2 overflow-hidden">
+                                <div id="bar-neu" class="h-full bg-slate-400 w-0 transition-all duration-700"></div>
+                            </div>
+                            <span id="val-neu" class="w-8 text-right">0%</span>
+                        </div>
+                        <!-- Neg -->
+                        <div class="flex items-center text-xs">
+                            <span class="w-10 text-slate-500">消极</span>
+                            <div class="flex-1 h-2 bg-slate-200 rounded-full mx-2 overflow-hidden">
+                                <div id="bar-neg" class="h-full bg-red-500 w-0 transition-all duration-700"></div>
+                            </div>
+                            <span id="val-neg" class="w-8 text-right">0%</span>
+                        </div>
+                    </div>
+                    <div class="pt-2">
+                         <p class="text-xs text-slate-400 mb-1">提取关键词:</p>
+                         <div id="res-keywords" class="flex flex-wrap gap-2"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        const API = 'http://127.0.0.1:5000/api';
+
+        const App = {
+            charts: {},
+
+            init: function() {
+                // Init Charts
+                const pieCtx = document.getElementById('pieChart').getContext('2d');
+                this.charts.pie = new Chart(pieCtx, {
+                    type: 'doughnut',
+                    data: { labels: ['积极', '中立', '消极'], datasets: [{ data: [0,0,0], backgroundColor: ['#22c55e', '#cbd5e1', '#ef4444'] }] },
+                    options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'right' } } }
+                });
+
+                const lineCtx = document.getElementById('lineChart').getContext('2d');
+                this.charts.line = new Chart(lineCtx, {
+                    type: 'line',
+                    data: { labels: [], datasets: [
+                        { label: '积极', data: [], borderColor: '#22c55e', backgroundColor: 'rgba(34,211,153,0.1)', fill: true, tension: 0.4 },
+                        { label: '消极', data: [], borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', fill: true, tension: 0.4 }
+                    ]},
+                    options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } }
+                });
+
+                this.loadData();
+            },
+
+            loadData: async function() {
+                try {
+                    const res = await fetch(`${API}/dashboard`);
+                    const data = await res.json();
+
+                    // Status
+                    document.getElementById('status-dot').className = "w-2 h-2 rounded-full bg-green-400";
+                    document.getElementById('api-status').innerText = "系统在线";
+
+                    // Stats
+                    document.getElementById('total-posts').innerText = data.total.toLocaleString();
+                    const totalSent = data.distribution.reduce((a,b)=>a+b, 0) || 1;
+                    document.getElementById('pos-rate').innerText = Math.round(data.distribution[0]/totalSent*100) + '%';
+                    document.getElementById('neg-rate').innerText = Math.round(data.distribution[2]/totalSent*100) + '%';
+
+                    // Top Source
+                    const src = data.sources;
+                    const top = Object.keys(src).reduce((a, b) => src[a] > src[b] ? a : b, '暂无');
+                    document.getElementById('top-source').innerText = top;
+
+                    // Charts
+                    this.charts.pie.data.datasets[0].data = data.distribution;
+                    this.charts.pie.update();
+
+                    this.charts.line.data.labels = data.trend.labels;
+                    this.charts.line.data.datasets[0].data = data.trend.pos;
+                    this.charts.line.data.datasets[1].data = data.trend.neg;
+                    this.charts.line.update();
+
+                } catch (e) {
+                    console.error(e);
+                    document.getElementById('api-status').innerText = "后端未启动";
+                }
+            },
+
+            refresh: function() { this.loadData(); },
+
+            randomText: function() {
+                const texts = [
+                    "厦门大学的芙蓉隧道太有艺术感了，爱了爱了",
+                    "食堂的饭菜虽然便宜，但是今天的米饭有点硬",
+                    "感谢老师的耐心指导，终于把论文搞定了",
+                    "白城沙滩全是游客，根本没法跑步，体验极差"
+                ];
+                document.getElementById('demo-input').value = texts[Math.floor(Math.random()*texts.length)];
+            },
+
+            analyze: async function() {
+                const text = document.getElementById('demo-input').value;
+                if(!text) return;
+
+                const btn = document.getElementById('analyze-btn');
+                btn.innerText = "分析中...";
+                btn.disabled = true;
+
+                try {
+                    const res = await fetch(`${API}/analyze`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({text})
+                    });
+                    const result = await res.json();
+
+                    // Render
+                    document.getElementById('waiting-msg').classList.add('hidden');
+                    document.getElementById('result-panel').classList.remove('hidden');
+
+                    const labelEl = document.getElementById('res-label');
+                    labelEl.innerText = result.label;
+                    labelEl.className = result.label.includes('积极') ? "text-xl font-bold text-green-600" :
+                                        result.label.includes('消极') ? "text-xl font-bold text-red-600" : "text-xl font-bold text-slate-600";
+
+                    const setBar = (type, val) => {
+                        document.getElementById(`bar-${type}`).style.width = (val*100)+'%';
+                        document.getElementById(`val-${type}`).innerText = Math.round(val*100)+'%';
+                    };
+                    setBar('pos', result.probs.pos);
+                    setBar('neu', result.probs.neu);
+                    setBar('neg', result.probs.neg);
+
+                    document.getElementById('res-keywords').innerHTML = result.keywords.map(k=>
+                        `<span class="text-xs bg-slate-100 px-2 py-1 rounded text-slate-500">${k}</span>`
+                    ).join('');
+
+                } catch(e) {
+                    alert("分析失败，请检查后端");
+                } finally {
+                    btn.innerText = "开始分析";
+                    btn.disabled = false;
+                }
+            }
+        };
+
+        window.onload = () => App.init();
+    </script>
+</body>
+</html>
